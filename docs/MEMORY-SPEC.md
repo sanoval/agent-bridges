@@ -1,6 +1,7 @@
 # Session notes ("notulen") — design spec (DRAFT)
 
-Status: draft for discussion. Nothing here is implemented. Items marked
+Status: draft. A first implementation exists in `skills/session-notes/` (not
+yet released). The personal tier is not implemented. Items marked
 **UNVERIFIED** are assumptions about harness behavior that must be checked
 before this spec is locked.
 
@@ -309,6 +310,22 @@ not in session notes. It only closes the gap "the agent doesn't know which
 variable to use"; it cannot close "the variable isn't loaded in this session",
 which is an environment-setup problem.
 
+## Decisions (2026-11-27, project owner)
+
+These override any earlier text in this document that conflicts with them.
+
+1. **agy never writes notes.** It returns a draft as its result and Claude Code
+   writes the file. The `pending/` directory is dropped from v1.
+2. **Personal tier reaches Codex by copy**: a marker-delimited block in
+   `~/.codex/AGENTS.md`, with no path under `~/.agent-bridges/` disclosed. Not
+   part of the first implementation unit.
+3. **No `CLAUDE.md` pointer fallback.** The SessionStart hook is the only channel
+   that points Claude Code at the notes.
+4. **`<repo-id>`**: slug of the normalized `origin` URL, falling back to the root
+   commit hash when the repo has no remote.
+5. **Episodic entries expire after 90 days** by default. The number is an initial
+   guess to revisit with use.
+
 ## Open questions
 
 1. ~~Sandbox read scope of Codex outside cwd~~ — tested: it can read outside
@@ -330,3 +347,9 @@ which is an environment-setup problem.
    tree, so QA/Security can read it, which contradicts enforcement rule 1. A
    `~/.claude/CLAUDE.md` pointer reaches agy lenses through `GLOBAL_RULES.md`.
    Proposed: drop the fallback and use the SessionStart hook only.
+7. ~~Repo identity can be claimed~~ — `<repo-id>` comes from the configured
+   `origin`, so a checkout with the same URL could receive another project's
+   index. **Decided and implemented (2026-11-27):** a clone trust list
+   (`.trusted`), keyed on the git common dir of a verified checkout. The index
+   is injected only for listed clones. Residual limits are in the skill's
+   "Honest limits".

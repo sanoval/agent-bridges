@@ -360,6 +360,11 @@ Antigravity `agy_run` (Release Writer):
   output-size cap here — use `json_schema` to force the shape of findings
   (a structured pass/fail table, not prose you hope stays on-format), same
   intent the old character-count truncation served, enforced differently.
+- **Contamination check before Reconcile:** run every QA, Security, or lens
+  result through `check-canary` (commands in the `agent-bridges:session-notes`
+  skill) **before** you use it in step 5. Only exit 0 means usable. Exit 1:
+  discard the result, re-run that role fresh, and record the breach. Any other
+  exit: the result is unverified, so fix the cause and check again.
 
 ## Orchestration rules (project-specific, layered on top of the above)
 
