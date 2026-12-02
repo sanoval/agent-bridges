@@ -81,8 +81,12 @@ skills/delegation-pipeline/
 skills/learning-curator/
   SKILL.md                       — post-verification learning: classification, evidence scoring, hard gates
   proposal-template.md           — format for a pending learning proposal
+skills/session-notes/
+  SKILL.md                       — orchestrator-only session rationale & digest capture (post-Reconcile and /notulen)
+  scripts/notes.py               — sole writer/scrubber/index/SessionStart hook CLI for out-of-tree notes
+  scripts/test_notes.py          — stdlib unittest suite for notes.py
 hooks/
-  hooks.json                     — PreToolUse hook enforcing the CLAUDE.md Gate mechanically
+  hooks.json                     — PreToolUse gate, PostToolUse agy wait, and SessionStart notes index hook
   agent-bridges-gate.sh          — the Gate-enforcement script referenced by hooks.json
 .mcp.json                        — antigravity server definition, auto-registered on enable (Codex QA/Security come from the separately-installed openai/codex-plugin-cc plugin, not this file)
 templates/
