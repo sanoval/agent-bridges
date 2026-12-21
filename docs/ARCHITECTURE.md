@@ -87,6 +87,8 @@ skills/session-notes/
   SKILL.md                       — orchestrator-only session rationale & digest capture (post-Reconcile and /notulen)
   scripts/notes.py               — sole writer/scrubber/index/SessionStart hook CLI for out-of-tree notes
   scripts/test_notes.py          — stdlib unittest suite for notes.py
+agy-agents/
+  agent-bridges-readonly.md      — Antigravity custom agent for every non-Coder role (copied to ~/.gemini/config/agents/, see SETUP.md 0d)
 hooks/
   hooks.json                     — PreToolUse gate, PostToolUse agy wait, and SessionStart notes index hook
   agent-bridges-gate.sh          — the Gate-enforcement script referenced by hooks.json
@@ -100,7 +102,9 @@ templates/
 
 `skills/`, `hooks/`, and `.mcp.json` are **plugin-owned** — installing the
 plugin is all that's needed for those, no copying, and `/plugin update`
-picks up new versions. `templates/` is **not** plugin-distributed content:
+picks up new versions. `agy-agents/` ships with the plugin but `agy` does not
+read the plugin cache, so it needs a manual copy ([SETUP.md](SETUP.md), step
+0d). `templates/` is **not** plugin-distributed content:
 `CLAUDE.md`/`AGENTS.md` become part of *your* project's own memory files,
 and a plugin has no mechanism to inject into a file it doesn't own — that
 half still needs the manual copy/merge in [SETUP.md](SETUP.md).

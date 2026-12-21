@@ -163,11 +163,11 @@ Consequences:
   stop a misbehaving run; Claude Code would have to compare the notes dir before
   and after a run to detect that.
 - Outside this spec: `skills/delegation-pipeline` described `mode: "plan"` as
-  mechanically read-only. The correction is on branch
-  `fix/agy-readonly-claims` (not merged when this was written).
+  mechanically read-only. The correction is in `agy-agents/` and the
+  delegation-pipeline `SKILL.md`, "Read-only roles".
 
 **VERIFIED — a custom agent does block writes** (same date and versions;
-definition and full results on branch `fix/agy-readonly-claims`:
+definition and full results in
 `agy-agents/agent-bridges-readonly.md` and the delegation-pipeline `SKILL.md`,
 "Read-only roles"). The globally installed agent `agent-bridges-readonly` had no
 file-write, shell, or MCP call tool, and asked to create a file it created none

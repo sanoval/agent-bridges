@@ -90,7 +90,7 @@ Common commands (all accept `--cwd <path>`, defaulting to the current working di
 
 ### Drafting with `agy`
 
-- `agy` (Document Analyzer) may only return draft text in its response; **never** ask `agy` to write files into the notes directory.
+- `agy` (Document Analyzer) runs with `agent: "agent-bridges-readonly"` and returns draft text in its response; **never** ask `agy` to write files into the notes directory.
 - Pipe any transcript or excerpt through `notes.py scrub` **before** passing it to `agy` for drafting.
 - Before handing `index.md`'s path to `agy` (Analyzer, Coder, or Release Writer), run `notes.py index` so the file reflects current expiry and staleness.
 
