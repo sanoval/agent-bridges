@@ -362,9 +362,12 @@ Antigravity `agy_run` (Release Writer):
   intent the old character-count truncation served, enforced differently.
 - **Contamination check before Reconcile:** run every QA, Security, or lens
   result through `check-canary` (commands in the `agent-bridges:session-notes`
-  skill) **before** you use it in step 5. Only exit 0 means usable. Exit 1:
+  skill) **before** you use it in step 5. Exit 1 (canary detected) **blocks**:
   discard the result, re-run that role fresh, and record the breach. Any other
-  exit: the result is unverified, so fix the cause and check again.
+  non-zero exit (missing Python, not a git repo, notes filesystem error) is a
+  **warning, not a block**: use the result, tell the user the error, and record
+  `contamination check not run` for that role in the checkpoint. Session notes
+  are optional and must never stall a unit.
 
 ## Orchestration rules (project-specific, layered on top of the above)
 

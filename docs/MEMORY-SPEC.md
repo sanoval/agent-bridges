@@ -104,6 +104,8 @@ find them. This is accepted, not solved. Mitigations:
    Code scans QA/Security/lens output for it; a hit means the role read the notes
    and its findings are treated as contaminated (re-run fresh, note the breach).
    It only catches leakage that surfaces in the output, so it is not a guarantee.
+   Only a hit blocks. If the check itself cannot run, warn the user, record it
+   in the checkpoint and continue: an optional feature must not stall a unit.
 
 If this residual risk is unacceptable for a given project, the only hard fixes
 are running QA/Security as a different OS user or in a container that does not

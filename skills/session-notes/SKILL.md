@@ -104,7 +104,7 @@ Common commands (all accept `--cwd <path>`, defaulting to the current working di
   ```
   - Exit `0`: canary not found.
   - Exit `1`: **breach detected** — discard the contaminated result, re-run the role fresh, and record the breach.
-  - Exit `2`: input exceeded the 10 MB cap or an error occurred — do not treat as a pass.
+  - Any other non-zero exit (`2`: input over the 10 MB cap or an error; `127`: no `python3`): **not checked**. Not a pass and not a block: use the result, tell the user the error (a missing `.canary` can mean the store was tampered with), and record `contamination check not run` in the checkpoint.
 
 ## Repo ID stability caveat
 
