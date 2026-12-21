@@ -44,12 +44,12 @@ fixed roles, distinguished only by which model pin and framing you pass it
 
 | Role | Bridge | Model | Job |
 |---|---|---|---|
-| Document Analyzer | `antigravity` | Antigravity Fast pin | Ingests specs/PRDs/docs before planning and produces a validated requirement matrix |
+| Document Analyzer | `antigravity` | Antigravity Fast pin | Ingests specs/PRDs/docs before planning and produces a validated requirement matrix; in release prep also the Release Scout, inventorying git dumps (`non-coding.md`) |
 | Planner & Code Reviewer | You (Claude Code) | none (you) | Plan the work from the requirement matrix, hand it to Antigravity to implement, then review the resulting diff before it goes to QA/Security |
 | Coder / Executor | `antigravity` | Antigravity Fast pin (S) / Deep pin (M/L) | Implements the plan: writes/edits code, runs local tests via Bash, iterates to resolve failures before returning |
 | QA Engineer | `codex-companion.mjs task` (Bash, no `--write`) | QA pin | Tests the diff: correctness, edge cases, regressions — read-only sandbox enforced by omitting `--write`, `--model` set to the QA pin *(three-bridge mode; the two-bridge overlay replaces this row)* |
 | Security Engineer | `codex-companion.mjs task` (Bash, no `--write`) | Security pin | Reviews the diff for security issues: injection, auth, secrets, unsafe deserialization, etc. — read-only sandbox enforced by omitting `--write`, `--model` set to the Security pin *(three-bridge mode; the two-bridge overlay replaces this row)* |
-| Release / Changelog Writer | `antigravity` | Antigravity Fast pin | Turns the accepted diff + plan into changelog/doc updates once you've shipped the unit |
+| Release / Changelog Writer | `antigravity` | Antigravity Fast pin | Turns the accepted diff + plan into changelog/doc updates once you've shipped the unit, and release notes / runbook drafts in release prep |
 
 You are the only party with repo write access to *decide* — Antigravity
 writes the code (and the docs), but you review it before it ships, and

@@ -1,6 +1,6 @@
 ---
 name: delegation-pipeline
-description: Use when starting a unit of implementation work in this project, when delegating to the antigravity MCP bridge or the Codex QA/Security path (`codex-companion.mjs task`, called directly via Bash — not the `codex:codex-rescue` subagent), when composing a bridge prompt, when reviewing a diff a bridge produced, or when checkpointing a review-<topic>.md progress file. Carries the pipeline steps, payload contracts, session-continuity rules, example prompts, and checkpoint format for the fixed-role delegation pipeline defined in CLAUDE.md.
+description: Use when starting a unit of implementation work in this project, when delegating to the antigravity MCP bridge or the Codex QA/Security path (`codex-companion.mjs task`, called directly via Bash — not the `codex:codex-rescue` subagent), when composing a bridge prompt, when reviewing a diff a bridge produced, when preparing a release or deployment (release scan, release notes, runbook), or when checkpointing a review-<topic>.md progress file. Carries the pipeline steps, payload contracts, session-continuity rules, example prompts, and checkpoint format for the fixed-role delegation pipeline defined in CLAUDE.md.
 ---
 
 # Delegation pipeline mechanics
@@ -11,6 +11,8 @@ get pasted there. If this project runs **two-bridge mode**
 (no `openai/codex-plugin-cc` plugin installed — check whether your
 `CLAUDE.md` carries the two-bridge overlay), also read `two-bridge.md` in
 this directory: it replaces step 4 and the QA/Security material below.
+For release / deployment prep (not an implementation unit), read
+`non-coding.md` in this directory instead of running steps 0–7.
 
 The role table, the Gate, "Do NOT delegate", and the model pins referenced
 throughout (Antigravity Fast pin, Antigravity Deep pin, QA pin, Security pin) live in `CLAUDE.md` — this

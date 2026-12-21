@@ -78,6 +78,8 @@ the plugin is enabled:
 skills/delegation-pipeline/
   SKILL.md                       — pipeline steps, payload contracts, session continuity, example prompts
   two-bridge.md                  — two-bridge deltas: step 4 replacement, backgrounded lens calls
+  non-coding.md                  — non-implementation tracks (release prep: R0–R6), loaded on demand
+  schemas/release-inventory.json — json_schema for the Release Scout's per-repo inventory
 skills/learning-curator/
   SKILL.md                       — post-verification learning: classification, evidence scoring, hard gates
   proposal-template.md           — format for a pending learning proposal
