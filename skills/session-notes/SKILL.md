@@ -11,7 +11,7 @@ Orchestrator-facing only (Claude Code). Never paste this skill or any notes path
 
 - **After pipeline step 5 (Reconcile)**, once a unit has passed verification. Order relative to step 6 (Release notes) and step 7 (`learning-curator`) does not matter.
 - **On explicit `/notulen`** from the user at any point in a session.
-- **Non-blocking:** a failure here (scrubber rejection, missing git remote/commits, filesystem error) never changes a unit's outcome.
+- **Non-blocking:** a failure here (untrusted clone, scrubber rejection, missing git remote/commits, filesystem error) never changes a unit's outcome. If a command fails because the current clone is not trusted, surface the error message to the user so they can run `notes.py trust` themselves — never run `trust` without explicit user approval.
 
 ## What goes where
 
@@ -81,12 +81,12 @@ Common commands (all accept `--cwd <path>`, defaulting to the current working di
   ```bash
   python3 "${CLAUDE_PLUGIN_ROOT}/skills/session-notes/scripts/notes.py" dir
   ```
-- **Manage trusted clones** (only run `trust` when the user explicitly asks; `write` and `digest` trust the current clone automatically, and linked worktrees share the main checkout's identity):
+- **Manage trusted clones** (**never** run `trust` unless the user explicitly asks or approves; `write`, `digest`, `index`, and non-dry-run `prune` require the current clone to already be trusted, and linked worktrees share the main checkout's identity):
   ```bash
   python3 "${CLAUDE_PLUGIN_ROOT}/skills/session-notes/scripts/notes.py" trust
   python3 "${CLAUDE_PLUGIN_ROOT}/skills/session-notes/scripts/notes.py" trust --list
   ```
-  `session-start` only injects the notes index for clones listed in `<notes_dir>/.trusted`. `trust` errors if the notes directory does not exist yet.
+  `trust` is the only command that adds a clone to `<notes_dir>/.trusted` (creating the notes directory if it does not exist yet). `session-start` only injects the notes index for clones listed in `<notes_dir>/.trusted`. `trust --list` and `check-canary` do not require the clone to be trusted.
 
 ### Drafting with `agy`
 
@@ -115,9 +115,9 @@ The notes directory is keyed by `<repo-id>`, derived from the normalized `origin
 - **Isolation is by non-discoverability only.** Codex and `agy` can both read files outside `cwd`; out-of-tree storage prevents accidental discovery, not determined reads.
 - **Single-writer is a convention, not mechanically enforced.** Nothing blocks a direct Edit/Write tool call or an `agy` run from writing into the notes directory.
 - **The scrubber is pattern matching.** Lowercase-only or short unprefixed secrets and most PII will pass the scrubber; do not rely on it as a substitute for keeping secrets and PII out of notes.
-- **Pointer exemptions can be abused.** Any `<...>` value or ALL_CAPS_UNDERSCORE value passes as a pointer, even in a credential position. After `:`, a value of several words passes as prose.
+- **Pointer exemptions can be abused.** Any `<...>` value or ALL_CAPS_UNDERSCORE value passes as a pointer, even in a credential position. After `:`, a multi-word value passes as prose only when its first token does not look secret-shaped (for example, a lowercase-only or sentence-case word, or shorter than 6 characters after stripping trailing punctuation); a secret placed in a later word is not caught by the assignment rule.
 - **Some ordinary values are rejected** (the safe direction): for example a UUID right after `token:`, or an uppercase 40-character commit SHA.
 - **Work-tree check is partial.** The project's own tree is always refused. Another repository's tree is allowed when git ignores the notes path there, and a git error during that check allows the write.
 - **Symlinks above the notes base directory are not checked.**
-- **Clone trust is path-keyed and self-service on write.** Writing a note or digest from a spoofed checkout adds that checkout to `.trusted` (watch stderr for the warning when a second clone is newly trusted). Trust is keyed on the resolved `.git` common-dir path, so moving a clone requires running `trust` again and a different checkout later placed at a previously trusted path inherits trust. Handing `index.md`'s path to `agy` and direct file reads are not gated by `.trusted`.
+- **Clone trust is path-keyed and explicit-only.** Only `notes.py trust` adds a clone to `.trusted` (never auto-trusted on write); `write`, `digest`, `index`, and non-dry-run `prune` refuse untrusted clones before touching the filesystem. Trust is keyed on the resolved `.git` common-dir path, so moving a clone requires running `trust` again and a different checkout later placed at a previously trusted path inherits trust. Handing `index.md`'s path to `agy` and direct file reads are not gated by `.trusted`.
 - **Canary detection is weak.** It only detects leakage that surfaces verbatim in QA/Security output; it cannot detect silent reads or tampering.

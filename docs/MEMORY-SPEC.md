@@ -267,7 +267,10 @@ Single writer: Claude Code.
    write test under "Information isolation".)
 3. Claude Code reviews the draft, runs the scrubber, and writes the final entry.
    Same posture as `learning-curator`: non-blocking, and a failure here never
-   changes the outcome of a verified unit.
+   changes the outcome of a verified unit. Mutating commands (`write`, `digest`,
+   `index`, non-dry-run `prune`) require the current clone to already be listed
+   in `.trusted`; the agent never runs `notes.py trust` without explicit user
+   approval and surfaces the untrusted-clone message to the user instead.
 
 ## Team sharing
 
@@ -286,8 +289,8 @@ out in the project tree).
 ## Hard gates
 
 - **Scrubber before every write.** Reject on key-like patterns (`sk-…`,
-  `ghp_…`, `AKIA…`, `Bearer …`, `scheme://user:pass@`, high-entropy strings).
-  A match aborts the write; it is not a warning.
+  `sk_live_…`/`rk_live_…`, `ghp_…`, `AKIA…`, `Bearer …`, `scheme://user:pass@`,
+  high-entropy strings). A match aborts the write; it is not a warning.
 - **Pointers only** for credentials, e.g. "staging DB: `STAGING_DATABASE_URL`,
   loaded from `.env.staging` via direnv". Never the value, never a fragment.
 - **`<private>…</private>`** spans are never stored.
@@ -351,5 +354,9 @@ These override any earlier text in this document that conflicts with them.
    `origin`, so a checkout with the same URL could receive another project's
    index. **Decided and implemented (2026-11-27):** a clone trust list
    (`.trusted`), keyed on the git common dir of a verified checkout. The index
-   is injected only for listed clones. Residual limits are in the skill's
+   is injected only for listed clones, and mutating commands (`write`, `digest`,
+   `index`, non-dry-run `prune`) require the clone to already be listed before
+   touching the filesystem. `notes.py trust` is the only path that adds to
+   `.trusted` (creating the notes dir if needed), and agents never run `trust`
+   without explicit user approval. Residual limits are in the skill's
    "Honest limits".

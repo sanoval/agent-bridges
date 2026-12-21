@@ -47,6 +47,9 @@ PRIVATE_CLOSE_VALID_RE = re.compile(r"^</private[ \t]*>$", re.IGNORECASE)
 
 # Scrubber patterns
 RE_OPENAI_KEY = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
+RE_STRIPE_KEY = re.compile(
+    r"(?<![A-Za-z0-9_])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}"
+)
 RE_GITHUB_TOKEN = re.compile(
     r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{16,}\b"
 )
@@ -288,6 +291,21 @@ def _extract_quoted_value(s: str) -> Tuple[str, int]:
     return s[1:], len(s)
 
 
+def _has_secret_symbol(val: str) -> bool:
+    for i, ch in enumerate(val):
+        if ch.isalnum():
+            continue
+        if (
+            ch in ("-", "'")
+            and 0 < i < len(val) - 1
+            and val[i - 1].isalpha()
+            and val[i + 1].isalpha()
+        ):
+            continue
+        return True
+    return False
+
+
 def _check_secret_assignments(line: str, line_no: int) -> None:
     for m in RE_ASSIGN_START.finditer(line):
         sep = m.group(2)
@@ -322,7 +340,36 @@ def _check_secret_assignments(line: str, line_no: int) -> None:
             continue
         parts = cleaned.split()
         if len(parts) != 1:
-            # Multi-word prose like "token: expired tokens are rejected"
+            if is_allowed_placeholder(cleaned):
+                continue
+            if cleaned.startswith("<"):
+                close_idx = cleaned.find(">")
+                if close_idx != -1:
+                    after_idx = close_idx + 1
+                    span_ok = (
+                        after_idx == len(cleaned)
+                        or cleaned[after_idx].isspace()
+                        or (
+                            cleaned[after_idx] in ",;.:"
+                            and (
+                                after_idx + 1 == len(cleaned)
+                                or cleaned[after_idx + 1].isspace()
+                            )
+                        )
+                    )
+                    if span_ok and is_allowed_placeholder(cleaned[:after_idx]):
+                        continue
+            first_tok = parts[0]
+            if is_allowed_placeholder(first_tok):
+                continue
+            val = first_tok.rstrip(",;.:")
+            if is_allowed_placeholder(val):
+                continue
+            if len(val) >= 6:
+                has_digit = any(c.isdigit() for c in val)
+                has_inner_upper = any(c.isupper() for c in val[1:])
+                if has_digit or has_inner_upper or _has_secret_symbol(val):
+                    raise ScrubberError("secret_assignment", line_no)
             continue
         val = parts[0]
         if is_allowed_placeholder(val):
@@ -343,6 +390,8 @@ def _check_line(line: str, line_no: int) -> None:
         raise ScrubberError("pem_private_key", line_no)
     if RE_OPENAI_KEY.search(line):
         raise ScrubberError("openai_key", line_no)
+    if RE_STRIPE_KEY.search(line):
+        raise ScrubberError("stripe_key", line_no)
     if RE_GITHUB_TOKEN.search(line):
         raise ScrubberError("github_token", line_no)
     if RE_GITLAB_TOKEN.search(line):
@@ -938,6 +987,8 @@ def get_or_create_canary(base_dir: str, notes_dir: str) -> str:
     existing = read_canary_if_exists(base_dir, notes_dir)
     if existing is not None:
         return existing
+    if _notes_dir_has_content(base_dir, notes_dir):
+        raise NotesError("missing .canary for populated notes directory")
     canary = f"ab-canary-{secrets.token_hex(8)}"
     # Ensure generated canary passes scrubber
     scrub_text(canary)
@@ -985,6 +1036,20 @@ def write_trusted_list(base_dir: str, notes_dir: str, entries: List[str]) -> Non
     payload = _encode_trusted_list(entries)
     trusted_path = os.path.join(notes_dir, ".trusted")
     atomic_write_file(base_dir, trusted_path, payload, allow_overwrite=True)
+
+
+def require_trusted_clone(base_dir: str, notes_dir: str, clone_id: str) -> None:
+    """Require clone_id to already be in <notes_dir>/.trusted without creating anything."""
+    verify_no_symlinks_under_base(base_dir, notes_dir, target_is_dir=True)
+    msg = (
+        f"clone is not trusted ({clone_id}): ask the user to run `notes.py trust`; "
+        "agents must not run it without explicit user approval"
+    )
+    if not os.path.lexists(notes_dir):
+        raise NotesError(msg)
+    exists, trusted = read_trusted_list(base_dir, notes_dir)
+    if not exists or clone_id not in trusted:
+        raise NotesError(msg)
 
 
 def format_frontmatter(fields: List[Tuple[str, str]], body: str) -> str:
@@ -1279,6 +1344,25 @@ def render_index(
     return text
 
 
+def _has_note_files(base_dir: str, notes_dir: str) -> bool:
+    if _iter_secure_files(base_dir, os.path.join(notes_dir, "sessions"), recursive=False):
+        return True
+    if _iter_secure_files(base_dir, os.path.join(notes_dir, "digest"), recursive=True):
+        return True
+    return False
+
+
+def _index_md_has_content(text: str) -> bool:
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped == "# Session Notes Index":
+            continue
+        return True
+    return False
+
+
 def rebuild_index_file(
     base_dir: str,
     notes_dir: str,
@@ -1287,7 +1371,7 @@ def rebuild_index_file(
 ) -> str:
     if today is None:
         today = datetime.date.today()
-    canary = read_canary_if_exists(base_dir, notes_dir)
+    canary = get_or_create_canary(base_dir, notes_dir)
     sessions, digests = collect_valid_entries(base_dir, notes_dir, repo_root, today)
     content = render_index(sessions, digests, canary=canary, for_session_start=False)
     index_path = os.path.join(notes_dir, "index.md")
@@ -1354,13 +1438,10 @@ def cmd_write(args: argparse.Namespace, cwd: str) -> int:
     base_dir = get_base_dir()
     notes_dir = get_notes_dir(base_dir, repo_id)
     check_notes_dir_not_in_git_tree(notes_dir, repo_root)
+    require_trusted_clone(base_dir, notes_dir, clone_id)
 
     with NotesLock(base_dir, notes_dir):
-        # Validate existing .trusted and cap BEFORE writing any note file
-        _, trusted = read_trusted_list(base_dir, notes_dir)
-        need_trust = clone_id not in trusted
-        if need_trust:
-            _encode_trusted_list(trusted + [clone_id])
+        require_trusted_clone(base_dir, notes_dir, clone_id)
 
         canary = get_or_create_canary(base_dir, notes_dir)
         target_path = os.path.join(
@@ -1387,14 +1468,6 @@ def cmd_write(args: argparse.Namespace, cwd: str) -> int:
             allow_overwrite=bool(args.replace),
         )
         rebuild_index_file(base_dir, notes_dir, repo_root, today=today)
-        if need_trust:
-            had_other = len(trusted) > 0
-            write_trusted_list(base_dir, notes_dir, trusted + [clone_id])
-            if had_other:
-                print(
-                    f"warning: newly trusted clone {clone_id} will now receive this project's notes index at session start",
-                    file=sys.stderr,
-                )
 
     print(target_path)
     return 0
@@ -1417,13 +1490,10 @@ def cmd_digest(args: argparse.Namespace, cwd: str) -> int:
     base_dir = get_base_dir()
     notes_dir = get_notes_dir(base_dir, repo_id)
     check_notes_dir_not_in_git_tree(notes_dir, repo_root)
+    require_trusted_clone(base_dir, notes_dir, clone_id)
 
     with NotesLock(base_dir, notes_dir):
-        # Validate existing .trusted and cap BEFORE writing any digest file
-        _, trusted = read_trusted_list(base_dir, notes_dir)
-        need_trust = clone_id not in trusted
-        if need_trust:
-            _encode_trusted_list(trusted + [clone_id])
+        require_trusted_clone(base_dir, notes_dir, clone_id)
 
         canary = get_or_create_canary(base_dir, notes_dir)
         target_path = os.path.join(notes_dir, "digest", *clean_source.split("/")) + ".md"
@@ -1443,14 +1513,6 @@ def cmd_digest(args: argparse.Namespace, cwd: str) -> int:
             )
         atomic_write_file(base_dir, target_path, encoded, allow_overwrite=True)
         rebuild_index_file(base_dir, notes_dir, repo_root)
-        if need_trust:
-            had_other = len(trusted) > 0
-            write_trusted_list(base_dir, notes_dir, trusted + [clone_id])
-            if had_other:
-                print(
-                    f"warning: newly trusted clone {clone_id} will now receive this project's notes index at session start",
-                    file=sys.stderr,
-                )
 
     print(target_path)
     return 0
@@ -1458,11 +1520,14 @@ def cmd_digest(args: argparse.Namespace, cwd: str) -> int:
 
 def cmd_index(args: argparse.Namespace, cwd: str) -> int:
     repo_id, repo_root = derive_repo_id(cwd)
+    clone_id = get_clone_identity(cwd)
     base_dir = get_base_dir()
     notes_dir = get_notes_dir(base_dir, repo_id)
     check_notes_dir_not_in_git_tree(notes_dir, repo_root)
+    require_trusted_clone(base_dir, notes_dir, clone_id)
 
     with NotesLock(base_dir, notes_dir):
+        require_trusted_clone(base_dir, notes_dir, clone_id)
         index_path = rebuild_index_file(base_dir, notes_dir, repo_root)
 
     print(index_path)
@@ -1474,8 +1539,11 @@ def cmd_prune(args: argparse.Namespace, cwd: str) -> int:
     base_dir = get_base_dir()
     notes_dir = get_notes_dir(base_dir, repo_id)
 
+    clone_id: Optional[str] = None
     if not args.dry_run:
+        clone_id = get_clone_identity(cwd)
         check_notes_dir_not_in_git_tree(notes_dir, repo_root)
+        require_trusted_clone(base_dir, notes_dir, clone_id)
 
     verify_no_symlinks_under_base(base_dir, notes_dir, target_is_dir=True)
     if not os.path.lexists(notes_dir):
@@ -1531,7 +1599,9 @@ def cmd_prune(args: argparse.Namespace, cwd: str) -> int:
     if args.dry_run:
         removed = _do_prune()
     else:
+        assert clone_id is not None
         with NotesLock(base_dir, notes_dir):
+            require_trusted_clone(base_dir, notes_dir, clone_id)
             removed = _do_prune()
 
     for p in removed:
@@ -1540,14 +1610,14 @@ def cmd_prune(args: argparse.Namespace, cwd: str) -> int:
 
 
 def _notes_dir_has_content(base_dir: str, notes_dir: str) -> bool:
+    if _has_note_files(base_dir, notes_dir):
+        return True
     index_path = os.path.join(notes_dir, "index.md")
     verify_no_symlinks_under_base(base_dir, index_path, target_is_dir=False)
     if os.path.lexists(index_path):
-        return True
-    if _iter_secure_files(base_dir, os.path.join(notes_dir, "sessions"), recursive=False):
-        return True
-    if _iter_secure_files(base_dir, os.path.join(notes_dir, "digest"), recursive=True):
-        return True
+        raw = read_regular_file(index_path, NOTE_FILE_READ_MAX_BYTES).decode("utf-8", errors="strict")
+        if _index_md_has_content(raw):
+            return True
     return False
 
 
@@ -1592,13 +1662,17 @@ def cmd_trust(args: argparse.Namespace, cwd: str) -> int:
     clone_id = get_clone_identity(cwd)
     check_notes_dir_not_in_git_tree(notes_dir, repo_root)
     verify_no_symlinks_under_base(base_dir, notes_dir, target_is_dir=True)
-    if not os.path.lexists(notes_dir):
-        raise NotesError("notes directory does not exist (nothing to trust)")
 
     with NotesLock(base_dir, notes_dir):
         _, trusted = read_trusted_list(base_dir, notes_dir)
         if clone_id not in trusted:
+            had_other = len(trusted) > 0
             write_trusted_list(base_dir, notes_dir, trusted + [clone_id])
+            if had_other:
+                print(
+                    f"warning: newly trusted clone {clone_id} will now receive this project's notes index at session start",
+                    file=sys.stderr,
+                )
 
     print(clone_id)
     return 0

@@ -107,6 +107,10 @@ class NotesTestBase(unittest.TestCase):
             check=False,
         )
 
+    def trust_repo(self, cwd: str, env_override: dict = None) -> None:
+        res = self.run_cli(["trust", "--cwd", cwd], env_override=env_override)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
 
 class TestRepoId(NotesTestBase):
     def test_url_normalization_variants_match(self) -> None:
@@ -436,14 +440,87 @@ class TestScrubber(NotesTestBase):
                 self.assertIn("private_tag", res.stderr)
                 self.assertNotIn(secret, res.stderr)
 
+    def test_scrubber_colon_multiword_secrets_and_prose(self) -> None:
+        s_digit = "s3cr" + "3t1"
+        s_mixed = "MySec" + "retKey"
+        s_caps = "ALLCAPS" + "VALUE"
+        s_under = "abc_" + "def_ghi"
+        s_slash = "abc/" + "def/ghi"
+        s_lead_hy = "--flag" + "val"
+        s_punct = "abc" + "123"
+        s_angle_trick = "<x>" + "s3cr3t123"
+        s_angle_glued_colon = "<db>:" + "Pr0dPassw0rd!"
+        s_angle_glued_comma = "<x>," + "s3cr3t123"
+
+        bad_cases = [
+            (f"token: {s_digit} more words", s_digit),
+            (f"api_key: {s_mixed} used in staging", s_mixed),
+            (f"secret: {s_caps} in config", s_caps),
+            (f"password: {s_under} used here", s_under),
+            (f"token: {s_slash} used here", s_slash),
+            (f"api_key: {s_lead_hy} used here", s_lead_hy),
+            (f"api_key: {s_punct}, used in staging", s_punct),
+            (f"api_key: {s_angle_trick} more words", "s3cr3t123"),
+            (f"password: {s_angle_glued_colon} for staging", "Pr0dPassw0rd!"),
+            (f"token: {s_angle_glued_comma} more words", "s3cr3t123"),
+        ]
+        for text, frag in bad_cases:
+            with self.subTest(text=text):
+                self._assert_rejected(text, frag, "secret_assignment")
+
+        good_lines = "\n".join(
+            [
+                "token: expired tokens are rejected",
+                "token: Refresh tokens rotate daily",
+                "token: short-lived tokens rotate daily",
+                "token: user's session expires",
+                "token: abc12, short token passes",
+                "token: <vault item name>",
+                "token: <vault item name> from 1Password",
+                "token: <vault item name>, from 1Password",
+                "token: <vault item name>: rotated daily",
+                "token: $MY_TOKEN rotated daily",
+                "token: STAGING_API_TOKEN, loaded from env",
+            ]
+        )
+        res_ok = self.run_cli(["scrub"], stdin_text=good_lines)
+        self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+        self.assertEqual(res_ok.stdout, good_lines)
+
+    def test_scrubber_stripe_keys(self) -> None:
+        sk_live = "sk_" + "live_" + "1234567890"
+        sk_test = "sk_" + "test_" + "AbCdEfGhIjKl"
+        rk_live = "rk_" + "live_" + "0123456789abcdef"
+        rk_test = "rk_" + "test_" + "9876543210"
+        for text, frag in [
+            (f"stripe key {sk_live} here", sk_live),
+            (f'"{sk_test}"', sk_test),
+            (f"({rk_live})", rk_live),
+            (f"key={rk_test}", rk_test),
+        ]:
+            with self.subTest(frag=frag):
+                self._assert_rejected(text, frag, "stripe_key")
+
+        safe = "\n".join(
+            [
+                "prefixed: my_sk_" + "live_" + "0123456789abcdef",
+                "word: ask_" + "test_" + "0123456789abcdef",
+                "short: sk_" + "live_" + "123456789",
+            ]
+        )
+        res_ok = self.run_cli(["scrub"], stdin_text=safe)
+        self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+
 
 class TestWorkflowAndSecurity(NotesTestBase):
     def test_write_replace_modes_canary_and_index(self) -> None:
         repo = self.init_repo("app", origin="https://github.com/org/app.git", commit=True)
 
-        # Before first write, dir does not create anything
+        # Before first trust/write, dir does not create anything
         notes_dir = self.run_cli(["dir", "--cwd", repo]).stdout.strip()
         self.assertFalse(os.path.exists(notes_dir))
+
+        self.trust_repo(repo)
 
         # Write session note
         res = self.run_cli(
@@ -518,6 +595,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
     def test_digest_staleness_no_commit_and_prune(self) -> None:
         # Repo with origin but no commits -> commit_sha == ""
         repo_nocommit = self.init_repo("nocommit", origin="https://github.com/org/nc.git", commit=False)
+        self.trust_repo(repo_nocommit)
         doc_path = os.path.join(repo_nocommit, "docs", "spec.md")
         os.makedirs(os.path.dirname(doc_path))
         with open(doc_path, "w", encoding="utf-8") as fh:
@@ -571,6 +649,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
 
     def test_expired_session_left_out_and_pruned(self) -> None:
         repo = self.init_repo("exp", origin="https://github.com/org/exp.git", commit=True)
+        self.trust_repo(repo)
         res = self.run_cli(
             ["write", "--cwd", repo, "--slug", "to-expire", "--title", "Will Expire"],
             stdin_text="Some notes.\n",
@@ -627,6 +706,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
         self.assertFalse(os.path.exists(self.ab_home))
 
         # Escaping < and > in title
+        self.trust_repo(repo)
         w = self.run_cli(
             ["write", "--cwd", repo, "--slug", "esc", "--title", "Use <T> -> bool"],
             stdin_text="Body text.\n",
@@ -646,6 +726,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
 
     def test_path_traversal_and_symlink_refusal(self) -> None:
         repo = self.init_repo("sec", origin="https://github.com/org/sec.git", commit=True)
+        self.trust_repo(repo)
         outside = os.path.join(self.root, "outside.txt")
         with open(outside, "w", encoding="utf-8") as fh:
             fh.write("outside\n")
@@ -713,6 +794,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
         with open(os.path.join(other, ".gitignore"), "w", encoding="utf-8") as fh:
             fh.write("ignored-home/\n")
         ignored_base = os.path.join(other, "ignored-home")
+        self.trust_repo(repo, env_override={"AGENT_BRIDGES_HOME": ignored_base})
         r3 = self.run_cli(
             ["write", "--cwd", repo, "--slug", "s1", "--title", "T"],
             stdin_text="body",
@@ -729,6 +811,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
 
     def test_private_tag_in_title_and_source_rejected_at_write_and_read(self) -> None:
         repo = self.init_repo("privmeta", origin="https://github.com/org/privmeta.git", commit=True)
+        self.trust_repo(repo)
         gh_secret = "gh" + "p_" + "1234567890abcdef1234567890"
         bad_title = f"x <private>{gh_secret}</private>"
 
@@ -813,6 +896,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
         self.assertEqual(r_empty.returncode, 0)
 
         # Write a note so .canary exists
+        self.trust_repo(repo)
         w = self.run_cli(["write", "--cwd", repo, "--slug", "s1", "--title", "T"], stdin_text="body\n")
         self.assertEqual(w.returncode, 0, w.stderr)
         notes_dir = self.run_cli(["dir", "--cwd", repo]).stdout.strip()
@@ -887,6 +971,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
 
     def test_digest_refuses_internal_symlinks_file_and_dir(self) -> None:
         repo = self.init_repo("intsym", origin="https://github.com/org/intsym.git", commit=True)
+        self.trust_repo(repo)
         real_dir = os.path.join(repo, "realdir")
         os.makedirs(real_dir)
         real_file = os.path.join(real_dir, "doc.md")
@@ -907,6 +992,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
 
     def test_write_and_digest_reject_encoded_file_over_256kb(self) -> None:
         repo = self.init_repo("sizecap", origin="https://github.com/org/sizecap.git", commit=True)
+        self.trust_repo(repo)
         # Body just under 256 KB so frontmatter pushes total encoded bytes over 256 KB
         near_limit_body = ("a" * 60 + "\n") * 4300  # ~262,300 bytes > 262,144
         r_w = self.run_cli(
@@ -927,6 +1013,7 @@ class TestWorkflowAndSecurity(NotesTestBase):
 
     def test_canary_substring_in_title_and_source_rejected_at_write_and_read(self) -> None:
         repo = self.init_repo("canmeta", origin="https://github.com/org/canmeta.git", commit=True)
+        self.trust_repo(repo)
 
         # Write rejects ab-canary- (case-insensitive) in title
         r_w = self.run_cli(
@@ -980,6 +1067,76 @@ class TestWorkflowAndSecurity(NotesTestBase):
         self.assertNotIn("Sneaky", r_ss.stdout)
         self.assertNotIn("ab-canary-", r_ss.stdout)
 
+    def test_index_before_first_note_and_broken_store_recovery(self) -> None:
+        # 1. Freshly trusted repo: `index` before any note mints .canary and leaves store consistent
+        repo1 = self.init_repo("idxfirst", origin="https://github.com/org/idxfirst.git", commit=True)
+        self.trust_repo(repo1)
+        r_idx1 = self.run_cli(["index", "--cwd", repo1])
+        self.assertEqual(r_idx1.returncode, 0, r_idx1.stderr)
+        notes_dir1 = self.run_cli(["dir", "--cwd", repo1]).stdout.strip()
+        canary_path1 = os.path.join(notes_dir1, ".canary")
+        self.assertTrue(os.path.isfile(canary_path1))
+        with open(canary_path1, "r", encoding="utf-8") as fh:
+            canary1 = fh.read().strip()
+        self.assertRegex(canary1, r"^ab-canary-[0-9a-f]{16}$")
+        with open(os.path.join(notes_dir1, "index.md"), "r", encoding="utf-8") as fh:
+            self.assertIn(f"Canary: {canary1}", fh.read())
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo1], stdin_text="clean").returncode, 0)
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo1], stdin_text=f"leak {canary1}").returncode, 1)
+
+        # 2. Already broken state (empty index.md only, no .canary, no sessions/digest)
+        repo2 = self.init_repo("idxbroken", origin="https://github.com/org/idxbroken.git", commit=True)
+        self.trust_repo(repo2)
+        notes_dir2 = self.run_cli(["dir", "--cwd", repo2]).stdout.strip()
+        index_path2 = os.path.join(notes_dir2, "index.md")
+        with open(index_path2, "w", encoding="utf-8") as fh:
+            fh.write("# Session Notes Index\n")
+        os.chmod(index_path2, 0o600)
+        # check-canary treats empty index.md with no notes as empty -> exit 0
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo2], stdin_text="clean").returncode, 0)
+        # index recovers by minting .canary
+        r_idx2 = self.run_cli(["index", "--cwd", repo2])
+        self.assertEqual(r_idx2.returncode, 0, r_idx2.stderr)
+        canary_path2 = os.path.join(notes_dir2, ".canary")
+        self.assertTrue(os.path.isfile(canary_path2))
+        with open(canary_path2, "r", encoding="utf-8") as fh:
+            canary2 = fh.read().strip()
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo2], stdin_text="clean").returncode, 0)
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo2], stdin_text=canary2).returncode, 1)
+
+        # 3. index.md with Canary: line or entries and no .canary -> index, write, digest, and check-canary all fail closed
+        os.unlink(canary_path2)
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo2], stdin_text="clean").returncode, 2)
+        self.assertNotEqual(self.run_cli(["index", "--cwd", repo2]).returncode, 0)
+        self.assertFalse(os.path.exists(canary_path2))
+        with open(index_path2, "w", encoding="utf-8") as fh:
+            fh.write("# Session Notes Index\nSessions:\n- [2026-11-27] Old — /tmp/x.md\n")
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo2], stdin_text="clean").returncode, 2)
+        self.assertNotEqual(self.run_cli(["index", "--cwd", repo2]).returncode, 0)
+        self.assertFalse(os.path.exists(canary_path2))
+
+        # 4. Store with real notes and missing .canary -> index, write, digest, and check-canary all fail closed
+        repo3 = self.init_repo("idxreal", origin="https://github.com/org/idxreal.git", commit=True)
+        self.trust_repo(repo3)
+        w3 = self.run_cli(["write", "--cwd", repo3, "--slug", "s1", "--title", "Real"], stdin_text="body\n")
+        self.assertEqual(w3.returncode, 0, w3.stderr)
+        notes_dir3 = self.run_cli(["dir", "--cwd", repo3]).stdout.strip()
+        canary_path3 = os.path.join(notes_dir3, ".canary")
+        today_str = datetime.date.today().isoformat()
+        os.unlink(canary_path3)
+        r_idx3 = self.run_cli(["index", "--cwd", repo3])
+        self.assertNotEqual(r_idx3.returncode, 0)
+        self.assertFalse(os.path.exists(canary_path3))
+        r_w3 = self.run_cli(["write", "--cwd", repo3, "--slug", "s2", "--title", "Should Fail"], stdin_text="body2\n")
+        self.assertNotEqual(r_w3.returncode, 0)
+        self.assertFalse(os.path.exists(canary_path3))
+        self.assertFalse(os.path.exists(os.path.join(notes_dir3, "sessions", f"{today_str}-s2.md")))
+        r_d3 = self.run_cli(["digest", "--cwd", repo3, "--source", "README.md"], stdin_text="summary\n")
+        self.assertNotEqual(r_d3.returncode, 0)
+        self.assertFalse(os.path.exists(canary_path3))
+        self.assertFalse(os.path.exists(os.path.join(notes_dir3, "digest", "README.md.md")))
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", repo3], stdin_text="clean").returncode, 2)
+
 
 class TestCloneTrustList(NotesTestBase):
     def test_spoofed_clone_blocked_worktree_and_subdir_allowed(self) -> None:
@@ -987,7 +1144,8 @@ class TestCloneTrustList(NotesTestBase):
         main_repo = self.init_repo("main-clone", origin=origin, commit=True)
         spoof_repo = self.init_repo("spoof-clone", origin=origin, commit=True)
 
-        # First write from main_repo: auto-trusts main_repo, NO warning
+        # Explicit trust then write from main_repo: NO warning
+        self.trust_repo(main_repo)
         w1 = self.run_cli(
             ["write", "--cwd", main_repo, "--slug", "init", "--title", "Initial decision"],
             stdin_text="## Goal\nTrusted clone test.\n",
@@ -1024,13 +1182,41 @@ class TestCloneTrustList(NotesTestBase):
         with open(os.path.join(notes_dir, "index.md"), "r", encoding="utf-8") as fh:
             self.assertNotIn(main_git_common, fh.read())
 
-    def test_explicit_trust_and_second_clone_write_warning(self) -> None:
+    def test_explicit_trust_and_no_auto_trust_on_mutating_commands(self) -> None:
         origin = "https://github.com/org/multi-clone.git"
         c1 = self.init_repo("clone1", origin=origin, commit=True)
         c2 = self.init_repo("clone2", origin=origin, commit=True)
         c3 = self.init_repo("clone3", origin=origin, commit=True)
 
-        # First clone writes -> no warning
+        # Before any trust, mutating commands on c1 fail with trust guidance and create nothing
+        for cmd, stdin_t in [
+            (["write", "--cwd", c1, "--slug", "n0", "--title", "N0"], "body\n"),
+            (["digest", "--cwd", c1, "--source", "README.md"], "summary\n"),
+            (["index", "--cwd", c1], ""),
+            (["prune", "--cwd", c1], ""),
+        ]:
+            with self.subTest(untrusted_fresh_cmd=cmd[0]):
+                res = self.run_cli(cmd, stdin_text=stdin_t)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("ask the user to run `notes.py trust`", res.stderr)
+                self.assertIn("agents must not run it without explicit user approval", res.stderr)
+                self.assertNotIn("yourself", res.stderr)
+                self.assertFalse(os.path.exists(self.ab_home))
+
+        # Ungated commands succeed without creating anything
+        self.assertEqual(self.run_cli(["trust", "--list", "--cwd", c1]).returncode, 0)
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", c1], stdin_text="clean").returncode, 0)
+        self.assertEqual(self.run_cli(["prune", "--dry-run", "--cwd", c1]).returncode, 0)
+        self.assertFalse(os.path.exists(self.ab_home))
+
+        # Explicit trust on first clone c1 -> no warning; repeat trust -> no warning
+        t1 = self.run_cli(["trust", "--cwd", c1])
+        self.assertEqual(t1.returncode, 0, t1.stderr)
+        self.assertEqual(t1.stderr.strip(), "")
+        t1b = self.run_cli(["trust", "--cwd", c1])
+        self.assertEqual(t1b.returncode, 0, t1b.stderr)
+        self.assertEqual(t1b.stderr.strip(), "")
+
         w1 = self.run_cli(
             ["write", "--cwd", c1, "--slug", "n1", "--title", "Note 1"],
             stdin_text="body 1\n",
@@ -1038,7 +1224,6 @@ class TestCloneTrustList(NotesTestBase):
         self.assertEqual(w1.returncode, 0, w1.stderr)
         self.assertEqual(w1.stderr.strip(), "")
 
-        # Second write from already-trusted c1 -> no warning
         w1b = self.run_cli(
             ["write", "--cwd", c1, "--slug", "n2", "--title", "Note 2"],
             stdin_text="body 2\n",
@@ -1046,12 +1231,18 @@ class TestCloneTrustList(NotesTestBase):
         self.assertEqual(w1b.returncode, 0, w1b.stderr)
         self.assertEqual(w1b.stderr.strip(), "")
 
-        # c2 gets nothing until explicit `trust`
+        # c2 gets nothing until explicit `trust`; trusting second clone warns on stderr
         self.assertEqual(self.run_cli(["session-start"], stdin_text=json.dumps({"cwd": c2})).stdout, "")
         t2 = self.run_cli(["trust", "--cwd", c2])
         self.assertEqual(t2.returncode, 0, t2.stderr)
         c2_id = os.path.realpath(os.path.join(c2, ".git"))
         self.assertEqual(t2.stdout.strip(), c2_id)
+        self.assertIn("newly trusted clone", t2.stderr)
+        self.assertIn(c2_id, t2.stderr)
+        # Repeat trust on already-trusted c2 -> no warning
+        t2b = self.run_cli(["trust", "--cwd", c2])
+        self.assertEqual(t2b.returncode, 0, t2b.stderr)
+        self.assertEqual(t2b.stderr.strip(), "")
 
         # Now c2 gets session-start output
         ss2 = self.run_cli(["session-start"], stdin_text=json.dumps({"cwd": c2}))
@@ -1065,26 +1256,33 @@ class TestCloneTrustList(NotesTestBase):
         self.assertIn(os.path.realpath(os.path.join(c1, ".git")), listed)
         self.assertIn(c2_id, listed)
 
-        # c3 writes -> newly added alongside existing clones -> warning on stderr naming c3 path
-        w3 = self.run_cli(
-            ["write", "--cwd", c3, "--slug", "n3", "--title", "Note 3"],
-            stdin_text="body 3\n",
-        )
-        self.assertEqual(w3.returncode, 0, w3.stderr)
+        # Untrusted c3 cannot write, digest, index, or non-dry-run prune (no auto-trust!)
+        notes_dir = self.run_cli(["dir", "--cwd", c1]).stdout.strip()
+        today_str = datetime.date.today().isoformat()
+        for cmd, stdin_t in [
+            (["write", "--cwd", c3, "--slug", "n3", "--title", "Note 3"], "body 3\n"),
+            (["digest", "--cwd", c3, "--source", "README.md"], "summary 3\n"),
+            (["index", "--cwd", c3], ""),
+            (["prune", "--cwd", c3], ""),
+        ]:
+            with self.subTest(untrusted_c3_cmd=cmd[0]):
+                res = self.run_cli(cmd, stdin_text=stdin_t)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("notes.py trust", res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(notes_dir, "sessions", f"{today_str}-n3.md")))
+        self.assertFalse(os.path.exists(os.path.join(notes_dir, "digest", "README.md.md")))
+        # c3 was NOT added to .trusted
+        tl_after = self.run_cli(["trust", "--list", "--cwd", c3])
+        self.assertEqual(tl_after.returncode, 0, tl_after.stderr)
         c3_id = os.path.realpath(os.path.join(c3, ".git"))
-        self.assertIn(c3_id, w3.stderr)
-        self.assertIn("session start", w3.stderr.lower())
-
-        # Subsequent write from c3 -> already trusted -> no warning
-        w3b = self.run_cli(
-            ["write", "--cwd", c3, "--slug", "n4", "--title", "Note 4"],
-            stdin_text="body 4\n",
-        )
-        self.assertEqual(w3b.returncode, 0, w3b.stderr)
-        self.assertEqual(w3b.stderr.strip(), "")
+        self.assertNotIn(c3_id, tl_after.stdout.splitlines())
+        # dry-run prune and check-canary still work from untrusted c3
+        self.assertEqual(self.run_cli(["prune", "--dry-run", "--cwd", c3]).returncode, 0)
+        self.assertEqual(self.run_cli(["check-canary", "--cwd", c3], stdin_text="clean").returncode, 0)
 
     def test_corrupt_and_symlinked_trusted_fail_closed_without_writing_note(self) -> None:
         repo = self.init_repo("badtrust", origin="https://github.com/org/badtrust.git", commit=True)
+        self.trust_repo(repo)
         w0 = self.run_cli(
             ["write", "--cwd", repo, "--slug", "seed", "--title", "Seed"],
             stdin_text="seed\n",
@@ -1143,21 +1341,37 @@ class TestCloneTrustList(NotesTestBase):
         self.assertNotEqual(rt2.returncode, 0)
         self.assertTrue(os.path.islink(trusted_path))
 
-    def test_trust_on_project_with_no_notes_errors_and_creates_nothing(self) -> None:
+    def test_trust_creates_notes_dir_and_list_creates_nothing(self) -> None:
         repo = self.init_repo("nonotes", origin="https://github.com/org/nonotes.git", commit=True)
-        rt = self.run_cli(["trust", "--cwd", repo])
-        self.assertNotEqual(rt.returncode, 0)
-        self.assertFalse(os.path.exists(self.ab_home))
-
         # trust --list on project with no notes exits 0 and creates nothing
         rl = self.run_cli(["trust", "--list", "--cwd", repo])
         self.assertEqual(rl.returncode, 0, rl.stderr)
         self.assertEqual(rl.stdout, "")
         self.assertFalse(os.path.exists(self.ab_home))
 
+        # trust creates notes dir and .trusted even when notes dir does not exist yet
+        rt = self.run_cli(["trust", "--cwd", repo])
+        self.assertEqual(rt.returncode, 0, rt.stderr)
+        repo_id = os.path.realpath(os.path.join(repo, ".git"))
+        self.assertEqual(rt.stdout.strip(), repo_id)
+
+        notes_dir = self.run_cli(["dir", "--cwd", repo]).stdout.strip()
+        self.assertEqual(stat.S_IMODE(os.lstat(notes_dir).st_mode), 0o700)
+        trusted_path = os.path.join(notes_dir, ".trusted")
+        self.assertEqual(stat.S_IMODE(os.lstat(trusted_path).st_mode), 0o600)
+        self.assertFalse(os.path.exists(os.path.join(notes_dir, ".canary")))
+        self.assertFalse(os.path.exists(os.path.join(notes_dir, "index.md")))
+
+        # Idempotent second trust call
+        rt2 = self.run_cli(["trust", "--cwd", repo])
+        self.assertEqual(rt2.returncode, 0, rt2.stderr)
+        rl2 = self.run_cli(["trust", "--list", "--cwd", repo])
+        self.assertEqual(rl2.stdout.strip().splitlines(), [repo_id])
+
     def test_trust_bypass_attacks_blocked_and_legitimate_checkouts_work(self) -> None:
         origin = "https://github.com/org/ownership-proj.git"
         trusted = self.init_repo("trusted-main", origin=origin, commit=True)
+        self.trust_repo(trusted)
         w = self.run_cli(
             ["write", "--cwd", trusted, "--slug", "sec", "--title", "Trusted note"],
             stdin_text="secret-free rationale\n",
@@ -1233,6 +1447,7 @@ class TestCloneTrustList(NotesTestBase):
         parent = self.init_repo("parent-repo", origin="https://github.com/org/parent.git", commit=True)
         self.run_git(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub_upstream, "libs/sub")
         sub_checkout = os.path.join(parent, "libs", "sub")
+        self.trust_repo(sub_checkout)
         w_sub = self.run_cli(
             ["write", "--cwd", sub_checkout, "--slug", "sub-note", "--title", "Submodule note"],
             stdin_text="submodule body\n",
@@ -1244,6 +1459,7 @@ class TestCloneTrustList(NotesTestBase):
 
     def test_relative_trusted_entry_treated_as_corrupt(self) -> None:
         repo = self.init_repo("reltrust", origin="https://github.com/org/reltrust.git", commit=True)
+        self.trust_repo(repo)
         w0 = self.run_cli(["write", "--cwd", repo, "--slug", "s0", "--title", "S0"], stdin_text="ok\n")
         self.assertEqual(w0.returncode, 0, w0.stderr)
         notes_dir = self.run_cli(["dir", "--cwd", repo]).stdout.strip()
@@ -1266,6 +1482,7 @@ class TestCloneTrustList(NotesTestBase):
     def test_session_start_replaces_line_separator_in_paths(self) -> None:
         repo = self.init_repo("u2028repo", origin="https://github.com/org/u2028.git", commit=True)
         weird_base = os.path.join(self.root, "ab\u2028home")
+        self.trust_repo(repo, env_override={"AGENT_BRIDGES_HOME": weird_base})
         w = self.run_cli(
             ["write", "--cwd", repo, "--slug", "ls1", "--title", "Line sep test"],
             stdin_text="body\n",
@@ -1286,6 +1503,7 @@ class TestCloneTrustList(NotesTestBase):
     def test_trailing_space_directory_cannot_spoof_sibling_clone(self) -> None:
         origin = "https://github.com/org/space-proj.git"
         trusted = self.init_repo("x", origin=origin, commit=True)
+        self.trust_repo(trusted)
         w = self.run_cli(
             ["write", "--cwd", trusted, "--slug", "s1", "--title", "Real x note"],
             stdin_text="real body\n",
