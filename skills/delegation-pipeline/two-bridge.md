@@ -33,8 +33,8 @@ added to your project's `CLAUDE.md` "Model pins" table:
 
 | Pin | Example value | Applies to |
 |---|---|---|
-| QA lens pin | `gemini-3.1-pro-high` | Every two-bridge QA lens call |
-| Security lens pin | `claude-opus-4-6-thinking` | Every two-bridge Security lens call |
+| QA lens pin | `gemini-4-neon-medium` | Every two-bridge QA lens call |
+| Security lens pin | `claude-opus-5-5-medium` | Every two-bridge Security lens call |
 
 Verify both IDs actually appear in your own `agy_run`'s `list_models`
 output before relying on them — model availability is per-account, and the

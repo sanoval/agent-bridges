@@ -3,7 +3,7 @@
     "antigravity": {
       "command": "agy-mcp",
       "env": {
-        "AGY_MCP_DEFAULT_MODEL": "gemini-3.8-flash-medium"
+        "AGY_MCP_DEFAULT_MODEL": "gemini-helium-medium"
       },
       "timeout": 600000
     }
