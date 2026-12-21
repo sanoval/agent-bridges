@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReleaseInventory",
+  "description": "Per-repo release inventory produced by the Antigravity Release Scout from git dumps prepared by Claude Code",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repo", "range", "commits", "left_behind", "risk_summary", "open_questions"],
+  "properties": {
+    "repo": { "type": "string", "description": "Repo name as given in the prompt" },
+    "range": { "type": "string", "description": "Git range scanned, e.g. v1.4.2..origin/main" },
+    "commits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sha", "type", "summary", "ticket_keys", "risk_flags", "files"],
+        "properties": {
+          "sha": { "type": "string", "description": "Short SHA (7+ chars) exactly as in the log dump" },
+          "type": { "type": "string", "enum": ["feat", "fix", "refactor", "perf", "docs", "test", "chore", "revert", "other"] },
+          "summary": { "type": "string", "description": "One line, what changed for users or operators" },
+          "ticket_keys": { "type": "array", "items": { "type": "string" }, "description": "Issue keys found in subject/body/branch name, e.g. ABC-123; empty if none" },
+          "risk_flags": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["migration", "config_or_env", "dependency", "auth_or_security", "api_contract", "money_or_ledger", "infra_or_deploy", "none"] }
+          },
+          "files": { "type": "array", "items": { "type": "string" }, "description": "Paths touched, from the stat dump; truncate to 10 and append '+N more'" },
+          "evidence": { "type": ["string", "null"], "description": "For any risk flag other than none: path:line or hunk header in diff.patch that justifies it" }
+        }
+      }
+    },
+    "left_behind": {
+      "type": "array",
+      "description": "Commits present in the comparison branch dump but absent from the release range (e.g. on develop, not on main)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sha", "subject", "ticket_keys"],
+        "properties": {
+          "sha": { "type": "string" },
+          "subject": { "type": "string" },
+          "ticket_keys": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "risk_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["migrations", "config_changes", "dependency_changes", "breaking_api"],
+      "properties": {
+        "migrations": { "type": "array", "items": { "type": "string" }, "description": "Migration file paths, in apply order" },
+        "config_changes": { "type": "array", "items": { "type": "string" }, "description": "New/renamed/removed env vars or config keys, with path:line" },
+        "dependency_changes": { "type": "array", "items": { "type": "string" }, "description": "name old->new, from lockfile/manifest hunks" },
+        "breaking_api": { "type": "array", "items": { "type": "string" }, "description": "Removed/renamed endpoints, fields, or contract changes, with path:line" }
+      }
+    },
+    "open_questions": { "type": "array", "items": { "type": "string" }, "description": "Anything the dumps could not settle; never guessed" }
+  }
+}
