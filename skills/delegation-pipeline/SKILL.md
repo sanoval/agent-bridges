@@ -156,7 +156,7 @@ direct Bash, not the subagent" for how to locate the script) and must
 specify:
 1. `--model` set to the relevant pin (QA pin or Security pin — see
    `CLAUDE.md` "Model pins"), passed as the literal pin value (e.g.
-   `--model gpt-5.6-terra`) — `codex-companion.mjs` only aliases `spark`,
+   `--model gpt-6.1-terra`) — `codex-companion.mjs` only aliases `spark`,
    so any other string, including a pin's human-readable name, is passed
    to Codex as-is and fails.
 2. `--background` (large diffs; QA/Security payloads almost always
@@ -312,7 +312,7 @@ Antigravity `agy_run` (Implementation):
 
 Codex QA pass (`Bash`, direct script call — no `--write`, so the run gets
 `codex-companion.mjs`'s read-only sandbox):
-> node codex-companion.mjs task --model gpt-5.6-terra --effort medium
+> node codex-companion.mjs task --model gpt-6.1-terra --effort medium
 > --background --fresh "Review only. Do not propose edits as a diff.
 > Diff against main in this repo covers src/billing/refund.py,
 > src/common/retry.py, tests/billing/test_refund_idempotency.py — read it
@@ -322,7 +322,7 @@ Codex QA pass (`Bash`, direct script call — no `--write`, so the run gets
 > file:line citations for each finding."
 
 Codex Security pass (same mechanism, Security pin):
-> node codex-companion.mjs task --model gpt-6-sol --effort medium
+> node codex-companion.mjs task --model gpt-6.2-sol --effort medium
 > --background --fresh "Review only. Do not propose edits as a diff.
 > Diff against main in this repo covers src/billing/refund.py,
 > src/common/retry.py, tests/billing/test_refund_idempotency.py — read it
@@ -362,6 +362,14 @@ Antigravity `agy_run` (Release Writer):
   output-size cap here — use `json_schema` to force the shape of findings
   (a structured pass/fail table, not prose you hope stays on-format), same
   intent the old character-count truncation served, enforced differently.
+- **Contamination check before Reconcile:** run every QA, Security, or lens
+  result through `check-canary` (commands in the `agent-bridges:session-notes`
+  skill) **before** you use it in step 5. Exit 1 (canary detected) **blocks**:
+  discard the result, re-run that role fresh, and record the breach. Any other
+  non-zero exit (missing Python, not a git repo, notes filesystem error) is a
+  **warning, not a block**: use the result, tell the user the error, and record
+  `contamination check not run` for that role in the checkpoint. Session notes
+  are optional and must never stall a unit.
 
 ## Orchestration rules (project-specific, layered on top of the above)
 

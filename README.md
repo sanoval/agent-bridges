@@ -91,6 +91,14 @@ day-to-day session looks like: how to start a unit of work, what the Gate
 hook will ask you to approve, what happens automatically (checkpointing,
 learning), and a narrated end-to-end example.
 
+**Session notes (`/notulen`).** The `session-notes` skill keeps decision
+rationale and source digests in `~/.agent-bridges/`, outside the repo, and a
+`SessionStart` hook lists them in later sessions for trusted clones only. Both
+need `python3`. This is not a security boundary: other agents on your machine
+can still read files outside the repo, and the scrubber misses some secrets and
+personal data. See [skills/session-notes/SKILL.md](skills/session-notes/SKILL.md),
+"Honest limits".
+
 ## Which mode do I need?
 
 - **Have a Codex subscription too?** Install `openai/codex-plugin-cc`

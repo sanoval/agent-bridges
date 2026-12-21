@@ -107,3 +107,12 @@ vendored deps, migration history, etc.>
 ## Known gotchas
 <footguns specific to this codebase that have bitten a change before —
 keep this list short and concrete, not a general engineering advice list>
+
+## Environments & credentials (pointers only)
+<!-- Record only variable names, config files, or vault/secret-manager item
+     names — never secret values or fragments. -->
+
+| Env | Variable / source | How loaded | Notes |
+|---|---|---|---|
+| `<env, e.g. staging>` | `<ENV_VAR_NAME>` | `<e.g. .env.staging via direnv>` | `<e.g. migrations OK>` |
+| `<env, e.g. prod>` | `<PROD_*>` | `<secret manager>` | `<e.g. read-only; ask the user first>` |

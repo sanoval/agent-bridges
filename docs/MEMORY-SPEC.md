@@ -1,6 +1,7 @@
 # Session notes ("notulen") — design spec (DRAFT)
 
-Status: draft for discussion. Nothing here is implemented. Items marked
+Status: draft. A first implementation exists in `skills/session-notes/` (not
+yet released). The personal tier is not implemented. Items marked
 **UNVERIFIED** are assumptions about harness behavior that must be checked
 before this spec is locked.
 
@@ -103,6 +104,8 @@ find them. This is accepted, not solved. Mitigations:
    Code scans QA/Security/lens output for it; a hit means the role read the notes
    and its findings are treated as contaminated (re-run fresh, note the breach).
    It only catches leakage that surfaces in the output, so it is not a guarantee.
+   Only a hit blocks. If the check itself cannot run, warn the user, record it
+   in the checkpoint and continue: an optional feature must not stall a unit.
 
 If this residual risk is unacceptable for a given project, the only hard fixes
 are running QA/Security as a different OS user or in a container that does not
@@ -266,7 +269,10 @@ Single writer: Claude Code.
    write test under "Information isolation".)
 3. Claude Code reviews the draft, runs the scrubber, and writes the final entry.
    Same posture as `learning-curator`: non-blocking, and a failure here never
-   changes the outcome of a verified unit.
+   changes the outcome of a verified unit. Mutating commands (`write`, `digest`,
+   `index`, non-dry-run `prune`) require the current clone to already be listed
+   in `.trusted`; the agent never runs `notes.py trust` without explicit user
+   approval and surfaces the untrusted-clone message to the user instead.
 
 ## Team sharing
 
@@ -285,8 +291,8 @@ out in the project tree).
 ## Hard gates
 
 - **Scrubber before every write.** Reject on key-like patterns (`sk-…`,
-  `ghp_…`, `AKIA…`, `Bearer …`, `scheme://user:pass@`, high-entropy strings).
-  A match aborts the write; it is not a warning.
+  `sk_live_…`/`rk_live_…`, `ghp_…`, `AKIA…`, `Bearer …`, `scheme://user:pass@`,
+  high-entropy strings). A match aborts the write; it is not a warning.
 - **Pointers only** for credentials, e.g. "staging DB: `STAGING_DATABASE_URL`,
   loaded from `.env.staging` via direnv". Never the value, never a fragment.
 - **`<private>…</private>`** spans are never stored.
@@ -309,6 +315,22 @@ not in session notes. It only closes the gap "the agent doesn't know which
 variable to use"; it cannot close "the variable isn't loaded in this session",
 which is an environment-setup problem.
 
+## Decisions (2026-11-27, project owner)
+
+These override any earlier text in this document that conflicts with them.
+
+1. **agy never writes notes.** It returns a draft as its result and Claude Code
+   writes the file. The `pending/` directory is dropped from v1.
+2. **Personal tier reaches Codex by copy**: a marker-delimited block in
+   `~/.codex/AGENTS.md`, with no path under `~/.agent-bridges/` disclosed. Not
+   part of the first implementation unit.
+3. **No `CLAUDE.md` pointer fallback.** The SessionStart hook is the only channel
+   that points Claude Code at the notes.
+4. **`<repo-id>`**: slug of the normalized `origin` URL, falling back to the root
+   commit hash when the repo has no remote.
+5. **Episodic entries expire after 90 days** by default. The number is an initial
+   guess to revisit with use.
+
 ## Open questions
 
 1. ~~Sandbox read scope of Codex outside cwd~~ — tested: it can read outside
@@ -330,3 +352,13 @@ which is an environment-setup problem.
    tree, so QA/Security can read it, which contradicts enforcement rule 1. A
    `~/.claude/CLAUDE.md` pointer reaches agy lenses through `GLOBAL_RULES.md`.
    Proposed: drop the fallback and use the SessionStart hook only.
+7. ~~Repo identity can be claimed~~ — `<repo-id>` comes from the configured
+   `origin`, so a checkout with the same URL could receive another project's
+   index. **Decided and implemented (2026-11-27):** a clone trust list
+   (`.trusted`), keyed on the git common dir of a verified checkout. The index
+   is injected only for listed clones, and mutating commands (`write`, `digest`,
+   `index`, non-dry-run `prune`) require the clone to already be listed before
+   touching the filesystem. `notes.py trust` is the only path that adds to
+   `.trusted` (creating the notes dir if needed), and agents never run `trust`
+   without explicit user approval. Residual limits are in the skill's
+   "Honest limits".
