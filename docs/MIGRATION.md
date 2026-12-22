@@ -168,7 +168,7 @@ In your project's `CLAUDE.md` "Model pins" table, add:
 | Pin | Value | Applies to |
 |---|---|---|
 | QA lens pin | `gemini-3.1-pro-high` | Every two-bridge QA lens call |
-| Security lens pin | `claude-opus-4-6-thinking` | Every two-bridge Security lens call |
+| Security lens pin | `claude-opus-5-5-medium` | Every two-bridge Security lens call |
 
 Verify both IDs appear in your own `list_models` output before relying on
 them — model availability is per-account, and these are the IDs from one
