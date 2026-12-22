@@ -167,7 +167,7 @@ In your project's `CLAUDE.md` "Model pins" table, add:
 
 | Pin | Value | Applies to |
 |---|---|---|
-| QA lens pin | `gemini-3.1-pro-high` | Every two-bridge QA lens call |
+| QA lens pin | `gemini-4-neon-medium` | Every two-bridge QA lens call |
 | Security lens pin | `claude-opus-5-5-medium` | Every two-bridge Security lens call |
 
 Verify both IDs appear in your own `list_models` output before relying on
@@ -176,8 +176,7 @@ account, not a guarantee about yours.
 
 The split is deliberate. QA claims are checkable against ground truth — a
 test either passes or it doesn't — so model identity matters less there,
-and `gemini-3.1-pro-high` keeps continuity with what the QA lens has been
-running on all along. Security claims are the opposite: you cannot run a
+and `gemini-4-neon-medium` is enough. Security claims are the opposite: you cannot run a
 test that proves "not exploitable," so the finding rests on the model's
 judgment alone. Put the most independent, strongest-reasoning model you
 have on the lens whose output you can least verify — and on an account
